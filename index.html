@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tct6 — Gallery</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="haramblur/human.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#101114;--panel:#191b20;--muted:#9ca3af;--text:#f4f4f5;--accent:#a78bfa;--line:#343640}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{max-width:1100px;margin:auto;padding:42px 22px 24px;display:flex;align-items:end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+h1{font-size:clamp(2rem,5vw,3.1rem);letter-spacing:-.05em;margin:0}header p{color:var(--muted);margin:5px 0 0}
+main{max-width:1100px;margin:auto;padding:0 22px 60px}
+button{border:0;border-radius:12px;background:var(--accent);color:#171321;font-weight:700;padding:11px 17px;cursor:pointer;font-size:14px}
+button:disabled{opacity:.55;cursor:wait}
+.add-panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin:36px 0 25px;scroll-margin-top:24px}
+.add-panel h2{margin:0 0 14px;font-size:19px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;font-size:13px;color:#c4c5ce;margin-bottom:6px}
+input[type=text],textarea{width:100%;background:#101114;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;outline:none}
+input[type=text]:focus,textarea:focus{border-color:var(--accent)}
+textarea{min-height:46px;resize:vertical}
+.file-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+input[type=file]{max-width:100%;color:var(--muted)}
+.hint{font-size:12px;color:var(--muted);margin:9px 0 0}
+.toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:12px 0 18px;color:var(--muted);font-size:14px}
+#status{color:var(--muted);font-size:13px;min-height:20px;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:15px}
+.card{overflow:hidden;border-radius:16px;background:var(--panel);border:1px solid #252730}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;cursor:pointer}
+.card-info{padding:12px 14px 15px}.card-info h3{margin:0 0 4px;font-size:16px;overflow-wrap:anywhere}.card-info p{margin:0;color:var(--muted);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.empty{border:1px dashed #3b3d46;border-radius:18px;padding:55px 20px;text-align:center;color:var(--muted)}.empty strong{display:block;color:var(--text);font-size:18px;margin-bottom:6px}
+.viewer{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;padding:25px;z-index:5}.viewer.open{display:flex}.viewer img{max-width:95vw;max-height:88vh;object-fit:contain;border-radius:10px}.close{position:absolute;right:22px;top:18px;background:#292b32;color:white}
+.add-fab{position:fixed;right:22px;bottom:22px;z-index:4;box-shadow:0 8px 28px #0008;border-radius:999px;padding:14px 20px}
+@media(max-width:650px){header{padding-top:28px}.form-grid{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{border-radius:12px}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>tct6</h1><p>Shared gallery</p></div>
+</header>
+<main>
+ <div class="toolbar"><span id="count">Loading gallery…</span><span>Sorted by name · A–Z</span></div>
+ <section id="gallery" class="grid"></section>
+ <div id="empty" class="empty" hidden><strong>No images yet</strong>Add the first person or thing to the gallery.</div>
+ <section class="add-panel" id="add-panel">
+  <h2>Add to the gallery</h2>
+  <form id="upload-form">
+   <div class="form-grid">
+    <div>
+     <label for="image-name">Name *</label>
+     <input id="image-name" type="text" list="existing-names" placeholder="Ayman" maxlength="80" autocomplete="off" required>
+     <datalist id="existing-names"></datalist>
+    </div>
+    <div>
+     <label for="image-description">Description</label>
+     <textarea id="image-description" placeholder="Add a description" maxlength="500"></textarea>
+    </div>
+   </div>
+   <div class="file-row">
+    <input id="image-file" type="file" accept="image/jpeg,image/png,image/webp" required>
+    <button id="upload-button" type="submit">Upload image</button>
+   </div>
+   <p class="hint">JPG, PNG or WEBP · maximum 5 MB. Uploads are scanned on this device. NSFW images and detected adult women's faces are blurred before upload.</p>
+   <div id="status" role="status" aria-live="polite"></div>
+  </form>
+ </section>
+</main>
+<button class="add-fab" type="button" onclick="document.getElementById('add-panel').scrollIntoView({behavior:'smooth'})">＋ Add photo</button>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Image preview"><button class="close" id="close">✕</button><img id="large" alt="Selected image"></div>
+<footer style="max-width:1100px;margin:0 auto;padding:0 22px 28px;color:var(--muted);font-size:12px">Image scanning powered by <a href="https://github.com/alganzory/HaramBlur" style="color:inherit">HaramBlur</a> · <a href="https://github.com/TCT-ux/TCT6" style="color:inherit">Source code (AGPL-3.0)</a></footer>
+<script type="module">
+import { scanAndSanitizeImage } from "./haramblur/processor.js";
+import { uploadScannedImage } from "./haramblur/upload-flow.js";
+/* Add your Supabase project details here. Use the publishable/anon key, never a secret key. */
+const SUPABASE_URL = "https://zqfrafbkdqiygpqfrjvq.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_CapAtjo9Ze-RZyYzl40iyQ_2ZZMIzR5";
+const BUCKET = "gallery";
+const TABLE = "gallery_items";
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+const gallery=document.getElementById('gallery');
+const empty=document.getElementById('empty');
+const count=document.getElementById('count');
+const status=document.getElementById('status');
+const form=document.getElementById('upload-form');
+const uploadButton=document.getElementById('upload-button');
+const nameInput=document.getElementById('image-name');
+const descriptionInput=document.getElementById('image-description');
+const fileInput=document.getElementById('image-file');
+const nameList=document.getElementById('existing-names');
+let client=null;
+
+function say(message){status.textContent=message}
+function configured(){
+ return window.supabase && SUPABASE_URL.startsWith('https://') &&
+ !SUPABASE_URL.includes('PASTE_') && !SUPABASE_PUBLISHABLE_KEY.includes('PASTE_');
+}
+function refreshNameSuggestions(items){
+ const names=[...new Set(items.map(item=>item.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));
+ nameList.replaceChildren();
+ for(const name of names){const option=document.createElement('option');option.value=name;nameList.append(option)}
+}
+async function loadGallery(){
+ const {data,error}=await client.from(TABLE).select('id,name,description,image_path,created_at').order('name',{ascending:true});
+ if(error){count.textContent='Could not load gallery';say('Gallery error: '+error.message);return}
+ data.sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.name.localeCompare(b.name));
+ gallery.replaceChildren();
+ empty.hidden=data.length!==0;
+ count.textContent=data.length+' image'+(data.length===1?'':'s');
+ refreshNameSuggestions(data);
+ for(const item of data){
+  const card=document.createElement('article');card.className='card';
+  const img=document.createElement('img');img.alt=item.name;img.loading='lazy';
+  const {data:urlData}=client.storage.from(BUCKET).getPublicUrl(item.image_path);
+  img.src=urlData.publicUrl;
+  img.addEventListener('click',()=>{document.getElementById('large').src=urlData.publicUrl;document.getElementById('viewer').classList.add('open')});
+  const info=document.createElement('div');info.className='card-info';
+  const title=document.createElement('h3');title.textContent=item.name;
+  const desc=document.createElement('p');desc.textContent=item.description||'';
+  info.append(title,desc);card.append(img,info);gallery.append(card);
+ }
+}
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!client)return;
+ const name=nameInput.value.trim();
+ const description=descriptionInput.value.trim();
+ const file=fileInput.files[0];
+ if(!name){say('Please enter a name.');nameInput.focus();return}
+ if(!file){say('Please choose an image.');return}
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)){say('Use JPG, PNG or WEBP. Animated GIFs are not accepted because every upload must be scanned.');return}
+ if(file.size>MAX_FILE_SIZE){say('The image must be 5 MB or smaller.');return}
+ uploadButton.disabled=true;
+ try{
+  const imagePath=crypto.randomUUID()+'.jpg';
+  let uploadError=null;
+  await uploadScannedImage(file,{
+   scan:async original=>scanAndSanitizeImage(original,message=>say(message)),
+   upload:async processed=>{
+    say('Uploading scanned image…');
+    const result=await client.storage.from(BUCKET).upload(imagePath,processed,{contentType:'image/jpeg',upsert:false});
+    uploadError=result.error;
+   }
+  });
+  if(uploadError)throw uploadError;
+  say('Saving name and description…');
+  const {error:rowError}=await client.from(TABLE).insert({name,description,image_path:imagePath});
+  if(rowError){
+   await client.storage.from(BUCKET).remove([imagePath]);
+   throw rowError;
+  }
+  form.reset();
+  say('Image added to the shared gallery.');
+  await loadGallery();
+ }catch(error){say('Upload failed: '+(error.message||'Please try again.'))}
+ finally{uploadButton.disabled=false}
+});
+const viewer=document.getElementById('viewer');
+document.getElementById('close').onclick=()=>viewer.classList.remove('open');
+viewer.addEventListener('click',event=>{if(event.target===viewer)viewer.classList.remove('open')});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')viewer.classList.remove('open')});
+if(!configured()){
+ count.textContent='Setup required';
+ empty.hidden=false;
+ say('Connect your Supabase project, then run the database SQL setup supplied with this file.');
+}else{
+ client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+ loadGallery();
+ setInterval(loadGallery,15000);
+}
+</script>
+</body>
+</html>
