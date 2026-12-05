@@ -7,9 +7,7 @@ import { Detector, containsNsfw } from "./detector.js";
 const MAX_DIMENSION = 4096;
 const MAX_PIXELS = 16_000_000;
 const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
-// Use HaramBlur's most sensitive NSFW thresholds. Lower settings were allowing
-// borderline NSFW predictions (especially Hentai) through unblurred.
-const NSFW_STRICTNESS = 1;
+const NSFW_STRICTNESS = 0.5;
 const detector = new Detector();
 let readyPromise;
 
