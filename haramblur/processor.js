@@ -61,7 +61,7 @@ async function decodeBlob(blob) {
   }
 }
 
-function faceRect(face, width, height) {
+function faceRect(face, width, height, detectionWidth = width, detectionHeight = height) {
   const box = face?.box;
   const values = Array.isArray(box)
     ? box
@@ -73,11 +73,15 @@ function faceRect(face, width, height) {
   // Human reports source-image pixel coordinates. Accommodate normalized
   // coordinates as well, in case a future model changes that representation.
   if (Math.max(Math.abs(x), Math.abs(y), Math.abs(w), Math.abs(h)) <= 1.5) {
-    x *= width;
-    y *= height;
-    w *= width;
-    h *= height;
+    x *= detectionWidth;
+    y *= detectionHeight;
+    w *= detectionWidth;
+    h *= detectionHeight;
   }
+  x *= width / detectionWidth;
+  y *= height / detectionHeight;
+  w *= width / detectionWidth;
+  h *= height / detectionHeight;
   const padX = Math.max(12, w * 0.3);
   const padY = Math.max(12, h * 0.3);
   const left = Math.max(0, x - padX);
@@ -98,12 +102,12 @@ function fullBlur(source, target, width, height) {
   ctx.restore();
 }
 
-function blurredRegions(source, target, width, height, faces) {
+function blurredRegions(source, target, width, height, faces, detectionWidth = width, detectionHeight = height) {
   const ctx = target.getContext("2d");
   ctx.drawImage(source, 0, 0, width, height);
   let count = 0;
   for (const face of faces) {
-    const rect = faceRect(face, width, height);
+    const rect = faceRect(face, width, height, detectionWidth, detectionHeight);
     if (!rect) continue;
     const radius = Math.max(14, Math.min(36, Math.round(Math.min(rect.width, rect.height) * 0.28)));
     ctx.save();
@@ -154,8 +158,8 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
 
     const tf = detector.human.tf;
     // HaramBlur's extension loads each image as `new Image(224, 224)` before
-    // `fromPixels`. Keep that same square, browser-resampled NSFW input instead
-    // of using TFJS nearest-neighbor resizing from the large upload canvas.
+    // `fromPixels`. Use that same browser-resampled input for both detectors,
+    // rather than TFJS nearest-neighbor resizing a larger tensor internally.
     const nsfwCanvas = document.createElement("canvas");
     nsfwCanvas.width = NSFW_INPUT_SIZE;
     nsfwCanvas.height = NSFW_INPUT_SIZE;
@@ -178,22 +182,17 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
         throw new Error("The NSFW scan did not return a result.");
       }
       isNsfw = containsNsfw(nsfw, NSFW_STRICTNESS);
-    } finally {
-      tf.dispose(nsfwTensor);
-    }
-    if (!isNsfw) {
-      const faceTensor = tf.browser.fromPixels(canvas);
-      try {
-        const result = await detector.humanModelClassify(faceTensor);
+      if (!isNsfw) {
+        const result = await detector.humanModelClassify(nsfwTensor);
         if (!result || !Array.isArray(result.face)) {
           throw new Error("The face scan did not return a result.");
         }
         // Match HaramBlur's adult-female predicate. Male and unclassified
         // faces remain untouched.
         femaleFaces = selectAdultFemaleFaces(result.face);
-      } finally {
-        tf.dispose(faceTensor);
       }
+    } finally {
+      tf.dispose(nsfwTensor);
     }
 
     onStatus(isNsfw ? "Blurring the image…" : femaleFaces.length ? "Blurring detected women…" : "Preparing image…");
@@ -201,7 +200,7 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
     output.width = size.width;
     output.height = size.height;
     if (isNsfw) fullBlur(canvas, output, size.width, size.height);
-    else if (blurredRegions(canvas, output, size.width, size.height, femaleFaces) === 0 && femaleFaces.length) {
+    else if (blurredRegions(canvas, output, size.width, size.height, femaleFaces, NSFW_INPUT_SIZE, NSFW_INPUT_SIZE) === 0 && femaleFaces.length) {
       fullBlur(canvas, output, size.width, size.height);
     }
     const safeBlob = await toJpeg(output);
