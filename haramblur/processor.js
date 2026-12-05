@@ -7,6 +7,7 @@ import { Detector, containsNsfw } from "./detector.js";
 const MAX_DIMENSION = 4096;
 const MAX_PIXELS = 16_000_000;
 const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
+const NSFW_INPUT_SIZE = 224;
 const NSFW_STRICTNESS = 0.5;
 const detector = new Detector();
 let readyPromise;
@@ -152,12 +153,21 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
     ctx.drawImage(source, 0, 0, size.width, size.height);
 
     const tf = detector.human.tf;
-    const tensor = tf.browser.fromPixels(canvas);
+    // HaramBlur's extension loads each image as `new Image(224, 224)` before
+    // `fromPixels`. Keep that same square, browser-resampled NSFW input instead
+    // of using TFJS nearest-neighbor resizing from the large upload canvas.
+    const nsfwCanvas = document.createElement("canvas");
+    nsfwCanvas.width = NSFW_INPUT_SIZE;
+    nsfwCanvas.height = NSFW_INPUT_SIZE;
+    const nsfwContext = nsfwCanvas.getContext("2d");
+    if (!nsfwContext) throw new Error("Image processing is unavailable in this browser.");
+    nsfwContext.drawImage(source, 0, 0, NSFW_INPUT_SIZE, NSFW_INPUT_SIZE);
+    const nsfwTensor = tf.browser.fromPixels(nsfwCanvas);
     let isNsfw;
     let femaleFaces = [];
     try {
-      const nsfw = await detector.nsfwModelClassify(tensor, {
-        size: 224,
+      const nsfw = await detector.nsfwModelClassify(nsfwTensor, {
+        size: NSFW_INPUT_SIZE,
         tfScalar: 255,
         topK: 3,
         skipTime: 0,
@@ -168,17 +178,22 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
         throw new Error("The NSFW scan did not return a result.");
       }
       isNsfw = containsNsfw(nsfw, NSFW_STRICTNESS);
-      if (!isNsfw) {
-        const result = await detector.humanModelClassify(tensor);
+    } finally {
+      tf.dispose(nsfwTensor);
+    }
+    if (!isNsfw) {
+      const faceTensor = tf.browser.fromPixels(canvas);
+      try {
+        const result = await detector.humanModelClassify(faceTensor);
         if (!result || !Array.isArray(result.face)) {
           throw new Error("The face scan did not return a result.");
         }
         // Match HaramBlur's adult-female predicate. Male and unclassified
         // faces remain untouched.
         femaleFaces = selectAdultFemaleFaces(result.face);
+      } finally {
+        tf.dispose(faceTensor);
       }
-    } finally {
-      tf.dispose(tensor);
     }
 
     onStatus(isNsfw ? "Blurring the image…" : femaleFaces.length ? "Blurring detected women…" : "Preparing image…");
