@@ -3,8 +3,7 @@
 const nsfwUrl = new URL("./nsfwjs/model.json", import.meta.url).href;
 
 const HUMAN_CONFIG = {
-    // Match the bundled Human runtime in human.js (v4.17.0).
-    modelBasePath: "https://cdn.jsdelivr.net/npm/@vladmandic/human@4.17.0/models/",
+    modelBasePath: "https://cdn.jsdelivr.net/npm/@vladmandic/human@3.2.2/models/",
     backend: "humangl",
     // debug: true,
     cacheSensitivity: 0.9,
