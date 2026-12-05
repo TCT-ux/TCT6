@@ -7,6 +7,9 @@ import { Detector, containsNsfw } from "./detector.js";
 const MAX_DIMENSION = 4096;
 const MAX_PIXELS = 16_000_000;
 const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
+// Use HaramBlur's most sensitive NSFW thresholds. Lower settings were allowing
+// borderline NSFW predictions (especially Hentai) through unblurred.
+const NSFW_STRICTNESS = 1;
 const detector = new Detector();
 let readyPromise;
 
@@ -166,7 +169,7 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
       if (!Array.isArray(nsfw) || !nsfw.length) {
         throw new Error("The NSFW scan did not return a result.");
       }
-      isNsfw = containsNsfw(nsfw, 0.5);
+      isNsfw = containsNsfw(nsfw, NSFW_STRICTNESS);
       if (!isNsfw) {
         const result = await detector.humanModelClassify(tensor);
         if (!result || !Array.isArray(result.face)) {
@@ -194,4 +197,3 @@ export async function scanAndSanitizeImage(inputBlob, onStatus = () => {}) {
     source.close?.();
   }
 }
-
